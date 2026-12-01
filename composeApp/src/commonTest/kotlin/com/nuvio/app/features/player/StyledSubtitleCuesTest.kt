@@ -1,6 +1,7 @@
 package com.nuvio.app.features.player
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import kotlin.test.Test
@@ -55,6 +56,28 @@ class StyledSubtitleCuesTest {
             ),
             cues.blocks.map { Triple(it.text.text, it.vertical, it.horizontal) },
         )
+    }
+
+    @Test
+    fun duplicateEventsAreRemovedAfterFormattingAndWhitespaceNormalization() {
+        val cues = parseMpvSubtitleText(
+            "{\\an2}{\\i1}Same\u00A0subtitle{\\i0}\n{\\an2}Same   subtitle\n{\\an8}Same subtitle",
+        )
+
+        assertEquals("Same subtitle", cues.bottomText.text)
+        assertEquals("Same subtitle", cues.topText.text)
+    }
+
+    @Test
+    fun duplicateBlocksIgnoreZeroWidthFormattingControls() {
+        val cues = styledSubtitleCues(
+            listOf(
+                StyledSubtitleBlock(AnnotatedString("Repeated\u200B \n<i>line</i>")),
+                StyledSubtitleBlock(AnnotatedString("Repeated line")),
+            ),
+        )
+
+        assertEquals("Repeated\u200B \n<i>line</i>", cues.bottomText.text)
     }
 
     @Test
