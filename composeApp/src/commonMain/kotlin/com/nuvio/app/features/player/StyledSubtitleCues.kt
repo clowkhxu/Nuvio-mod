@@ -27,9 +27,14 @@ internal fun styledSubtitleCues(blocks: List<StyledSubtitleBlock>): StyledSubtit
     StyledSubtitleCues(
         blocks
             .filter { it.text.isNotEmpty() }
+            .distinctBy { block -> "${block.vertical}|${block.horizontal}|${block.text.text.trim()}" }
             .groupBy { it.vertical to it.horizontal }
             .map { (position, grouped) ->
-                StyledSubtitleBlock(grouped.map { it.text }.joinLines(), position.first, position.second)
+                StyledSubtitleBlock(
+                    grouped.map { it.text }.joinLines(),
+                    position.first,
+                    position.second
+                )
             }
     )
 
@@ -44,9 +49,15 @@ private val assOverrideBlock = Regex("""\{[^}]*\}""")
 private val assAlignment = Regex("""\\an([1-9])(?!\d)""")
 private val assStyleTag = Regex("""\\(?:([ibu])(\d*)(?![a-z])|(1?c)(?:&H([0-9A-Fa-f]{1,8})&?|(?![a-z]))|r(?![a-z]))""")
 
-internal fun parseMpvSubtitleText(text: String): StyledSubtitleCues =
-    styledSubtitleCues(
-        text.split('\n').map(String::trim).filter { it.isNotEmpty() }.map { event ->
+internal fun parseMpvSubtitleText(text: String): StyledSubtitleCues {
+    val uniqueLines = text
+        .split('\n')
+        .map(String::trim)
+        .filter { it.isNotEmpty() }
+        .distinct()
+
+    return styledSubtitleCues(
+        uniqueLines.map { event ->
             val alignment = assOverrideBlock.findAll(event)
                 .flatMap { block -> assAlignment.findAll(block.value) }
                 .lastOrNull()
@@ -69,6 +80,7 @@ internal fun parseMpvSubtitleText(text: String): StyledSubtitleCues =
             )
         }
     )
+}
 
 private fun String.toAnnotatedEvent(): AnnotatedString = buildAnnotatedString {
     var italic = false
