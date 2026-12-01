@@ -298,7 +298,8 @@ actual fun PlatformPlayerSurface(
 
             override val rendersAssNatively = true
 
-            override fun applySubtitleStyle(style: SubtitleStyleState) {
+            @Suppress("UNUSED_PARAMETER")
+            override fun applySubtitleStyle(style: SubtitleStyleState, useLibass: Boolean) {
                 subtitleStyle = style
                 bridge.applySubtitleStyle(
                     textColor = style.textColor.toMpvColorString(),
