@@ -112,10 +112,12 @@ actual fun PlatformPlayerSurface(
             }
 
             override fun seekTo(positionMs: Long) {
+                subtitleText = ""
                 bridge.seekTo(positionMs)
             }
 
             override fun seekBy(offsetMs: Long) {
+                subtitleText = ""
                 bridge.seekBy(offsetMs)
             }
 
