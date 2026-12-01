@@ -1067,7 +1067,13 @@ final class MPVPlayerViewController: UIViewController {
             setStringProperty("sub-visibility", styled ? "no" : "yes")
             styledSubtitleVisible = styled
         }
-        let text = styled ? (getString("sub-text/ass") ?? getString("sub-text") ?? "") : ""
+        let text = styled && !getFlag("seeking")
+            ? (getString("sub-text/ass") ?? getString("sub-text") ?? "")
+            : ""
+        publishStyledSubtitleText(text)
+    }
+
+    private func publishStyledSubtitleText(_ text: String) {
         if text != lastSubtitleText {
             lastSubtitleText = text
             subtitleTextHandler?.onTextChanged(text: text)
@@ -1400,6 +1406,10 @@ final class MPVPlayerViewController: UIViewController {
                         self.updateState()
                         self.publishNowPlayingForPlaybackSession()
                         self.syncNowPlayingPlaybackState(isPlaying: self.isPlayerPlaying, force: true)
+                    }
+                case MPV_EVENT_SEEK:
+                    DispatchQueue.main.async {
+                        self.publishStyledSubtitleText("")
                     }
                 case MPV_EVENT_END_FILE:
                     if let data = eventPtr.pointee.data {
