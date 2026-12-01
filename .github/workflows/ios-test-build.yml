@@ -56,17 +56,35 @@ jobs:
 
       - name: Verify Apple toolchain
         run: |
+          if [[ ! -d "${DEVELOPER_DIR}" ]]; then
+            active_dev_dir="$(xcode-select -p 2>/dev/null || true)"
+            if [[ -n "${active_dev_dir}" && -d "${active_dev_dir}" ]]; then
+              echo "DEVELOPER_DIR=${active_dev_dir}" >> "${GITHUB_ENV}"
+              export DEVELOPER_DIR="${active_dev_dir}"
+            fi
+          fi
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
       - name: Configure runtime properties
-        if: env.RELEASE_PROPERTIES_BASE64 != ''
         run: |
-          printf '%s' "${RELEASE_PROPERTIES_BASE64}" | base64 --decode > local.properties
-          sed -i '' -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE)[[:space:]]*=/d' local.properties
+          if [[ -n "${RELEASE_PROPERTIES_BASE64}" ]]; then
+            printf '%s' "${RELEASE_PROPERTIES_BASE64}" | base64 --decode > local.properties
+            sed -i '' -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE)[[:space:]]*=/d' local.properties
+          elif [[ ! -f local.properties ]]; then
+            cat << 'EOF' > local.properties
+          NUVIO_SUPABASE_URL=https://placeholder.supabase.co
+          NUVIO_SUPABASE_ANON_KEY=placeholder_anon_key
+          TRAKT_CLIENT_ID=placeholder_trakt_id
+          TRAKT_CLIENT_SECRET=placeholder_trakt_secret
+          MDBLIST_CLIENT_ID=placeholder_mdblist_id
+          EOF
+          fi
 
       - name: Prepare iOS dependencies
-        run: ./scripts/prepare-ios-dependencies.sh
+        run: |
+          chmod +x ./scripts/prepare-ios-dependencies.sh ./scripts/build-ios-ipa.sh
+          ./scripts/prepare-ios-dependencies.sh
 
       - name: Build unsigned full ${{ inputs.configuration }} IPA
         run: |
@@ -88,7 +106,11 @@ jobs:
           configuration_slug="$(printf '%s' "${IOS_CONFIGURATION}" | tr '[:upper:]' '[:lower:]')"
           ipa_path="$(find build/ios-ipa -maxdepth 1 -type f -name "*-full-${configuration_slug}.ipa" -print -quit)"
           if [[ -z "${ipa_path}" ]]; then
+            ipa_path="$(find build/ios-ipa -maxdepth 2 -type f -name "*.ipa" -print -quit || true)"
+          fi
+          if [[ -z "${ipa_path}" ]]; then
             echo "No IPA was produced." >&2
+            find build/ios-ipa -maxdepth 3 2>/dev/null || true
             exit 1
           fi
 
