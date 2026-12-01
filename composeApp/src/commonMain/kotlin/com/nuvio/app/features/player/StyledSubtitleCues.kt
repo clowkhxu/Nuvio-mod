@@ -27,14 +27,10 @@ internal fun styledSubtitleCues(blocks: List<StyledSubtitleBlock>): StyledSubtit
     StyledSubtitleCues(
         blocks
             .filter { it.text.isNotEmpty() }
-            .distinctBy { block -> "${block.vertical}|${block.horizontal}|${block.text.text.trim()}" }
             .groupBy { it.vertical to it.horizontal }
             .map { (position, grouped) ->
-                StyledSubtitleBlock(
-                    grouped.map { it.text }.joinLines(),
-                    position.first,
-                    position.second
-                )
+                val uniqueBlocks = grouped.distinctBy { it.text.text.normalizedSubtitleText() }
+                StyledSubtitleBlock(uniqueBlocks.map { it.text }.joinLines(), position.first, position.second)
             }
     )
 
@@ -45,19 +41,38 @@ internal fun List<AnnotatedString>.joinLines(): AnnotatedString = buildAnnotated
     }
 }
 
+private fun String.normalizedSubtitleText(): String = buildString {
+    var pendingSpace = false
+    val plainText = subtitleMarkupTag.replace(assOverrideBlock.replace(this@normalizedSubtitleText, ""), "")
+    for (character in plainText) {
+        when {
+            character.isSubtitleFormatControl() -> Unit
+            character.isWhitespace() || character == '\u00A0' || character in '\u2000'..'\u200A' -> {
+                pendingSpace = isNotEmpty()
+            }
+            else -> {
+                if (pendingSpace) append(' ')
+                append(character)
+                pendingSpace = false
+            }
+        }
+    }
+}
+
+private fun Char.isSubtitleFormatControl(): Boolean =
+    this in '\u200B'..'\u200F' ||
+        this in '\u202A'..'\u202E' ||
+        this in '\u2060'..'\u206F' ||
+        this == '\uFEFF'
+
 private val assOverrideBlock = Regex("""\{[^}]*\}""")
+private val subtitleMarkupTag = Regex("""<[^>]*>""")
 private val assAlignment = Regex("""\\an([1-9])(?!\d)""")
 private val assStyleTag = Regex("""\\(?:([ibu])(\d*)(?![a-z])|(1?c)(?:&H([0-9A-Fa-f]{1,8})&?|(?![a-z]))|r(?![a-z]))""")
 
-internal fun parseMpvSubtitleText(text: String): StyledSubtitleCues {
-    val uniqueLines = text
-        .split('\n')
-        .map(String::trim)
-        .filter { it.isNotEmpty() }
-        .distinct()
-
-    return styledSubtitleCues(
-        uniqueLines.map { event ->
+internal fun parseMpvSubtitleText(text: String): StyledSubtitleCues =
+    styledSubtitleCues(
+        text.split('\n').map(String::trim).filter { it.isNotEmpty() }.map { event ->
             val alignment = assOverrideBlock.findAll(event)
                 .flatMap { block -> assAlignment.findAll(block.value) }
                 .lastOrNull()
@@ -80,7 +95,6 @@ internal fun parseMpvSubtitleText(text: String): StyledSubtitleCues {
             )
         }
     )
-}
 
 private fun String.toAnnotatedEvent(): AnnotatedString = buildAnnotatedString {
     var italic = false
