@@ -51,6 +51,7 @@ typedef enum mpv_event_id {
     MPV_EVENT_SHUTDOWN = 1,
     MPV_EVENT_END_FILE = 7,
     MPV_EVENT_VIDEO_RECONFIG = 17,
+    MPV_EVENT_PLAYBACK_RESTART = 21,
 } mpv_event_id;
 
 typedef enum mpv_end_file_reason {
@@ -1132,6 +1133,7 @@ public:
     void seekToMilliseconds(long long positionMs) {
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return;
+        resetSubtitleOutputForSeekLocked();
         std::string seconds = std::to_string((double)positionMs / 1000.0);
         const char *command[] = {"seek", seconds.c_str(), "absolute+exact", nullptr};
         mpvApi().command(mpv, command);
@@ -1140,6 +1142,7 @@ public:
     void seekByMilliseconds(long long offsetMs) {
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return;
+        resetSubtitleOutputForSeekLocked();
         std::string seconds = std::to_string((double)offsetMs / 1000.0);
         const char *command[] = {"seek", seconds.c_str(), "relative+exact", nullptr};
         mpvApi().command(mpv, command);
@@ -1280,6 +1283,7 @@ public:
     }
 
     void setSubtitleVisible(bool visible) {
+        subtitleVisible.store(visible);
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return;
         mpvApi().setPropertyString(mpv, "sub-visibility", visible ? "yes" : "no");
@@ -1445,6 +1449,20 @@ private:
         appliedSubtitlePosition = effectivePosition;
         return overrideChanged;
     }
+
+    void resetSubtitleOutputForSeekLocked() {
+        if (!subtitleVisible.load()) return;
+        subtitleRestorePending.store(true);
+        mpvApi().setPropertyString(mpv, "sub-visibility", "no");
+    }
+
+    void restoreSubtitleOutputAfterSeek() {
+        if (!subtitleRestorePending.exchange(false)) return;
+        std::lock_guard<std::mutex> lock(mpvMutex);
+        if (!mpv || !subtitleVisible.load()) return;
+        mpvApi().setPropertyString(mpv, "sub-visibility", "yes");
+    }
+
     HWND hostHwnd = nullptr;
     HWND containerHwnd = nullptr;
     HWND messageHwnd = nullptr;
@@ -1465,6 +1483,8 @@ private:
     mpv_handle *mpv = nullptr;
     std::thread eventThread;
     std::atomic_bool stopping = false;
+    std::atomic_bool subtitleVisible = true;
+    std::atomic_bool subtitleRestorePending = false;
     bool rtxSuperResolution = false;
     bool rtxHdr = false;
     std::string appliedVideoFilter;
@@ -2147,6 +2167,9 @@ private:
             }
             if (event->event_id == MPV_EVENT_VIDEO_RECONFIG) {
                 updateRtxVideoFilter();
+            }
+            if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) {
+                restoreSubtitleOutputAfterSeek();
             }
             if (event->event_id == MPV_EVENT_END_FILE) {
                 const auto *end = static_cast<const mpv_event_end_file *>(event->data);
