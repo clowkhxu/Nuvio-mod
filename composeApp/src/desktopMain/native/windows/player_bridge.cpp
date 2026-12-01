@@ -1255,6 +1255,10 @@ public:
     void selectSubtitleTrackId(int trackId) {
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return;
+        if (subtitleRestorePending.load()) {
+            subtitleTrackIdToRestore = trackId;
+            return;
+        }
         if (trackId < 0) {
             mpvApi().setPropertyString(mpv, "sid", "no");
             return;
@@ -1452,15 +1456,36 @@ private:
 
     void resetSubtitleOutputForSeekLocked() {
         if (!subtitleVisible.load()) return;
+        if (subtitleRestorePending.load()) {
+            mpvApi().setPropertyString(mpv, "sub-visibility", "no");
+            mpvApi().setPropertyString(mpv, "sid", "no");
+            return;
+        }
+        int64_t selectedTrackId = -1;
+        if (mpvApi().getProperty(mpv, "sid", MPV_FORMAT_INT64, &selectedTrackId) >= 0) {
+            subtitleTrackIdToRestore = selectedTrackId;
+        } else {
+            subtitleTrackIdToRestore = -1;
+        }
         subtitleRestorePending.store(true);
         mpvApi().setPropertyString(mpv, "sub-visibility", "no");
+        if (subtitleTrackIdToRestore >= 0) {
+            mpvApi().setPropertyString(mpv, "sid", "no");
+        }
     }
 
     void restoreSubtitleOutputAfterSeek() {
-        if (!subtitleRestorePending.exchange(false)) return;
         std::lock_guard<std::mutex> lock(mpvMutex);
-        if (!mpv || !subtitleVisible.load()) return;
-        mpvApi().setPropertyString(mpv, "sub-visibility", "yes");
+        if (!subtitleRestorePending.exchange(false)) return;
+        if (!mpv) return;
+        if (subtitleTrackIdToRestore >= 0) {
+            int64_t selectedTrackId = subtitleTrackIdToRestore;
+            mpvApi().setProperty(mpv, "sid", MPV_FORMAT_INT64, &selectedTrackId);
+        }
+        subtitleTrackIdToRestore = -1;
+        if (subtitleVisible.load()) {
+            mpvApi().setPropertyString(mpv, "sub-visibility", "yes");
+        }
     }
 
     HWND hostHwnd = nullptr;
@@ -1485,6 +1510,7 @@ private:
     std::atomic_bool stopping = false;
     std::atomic_bool subtitleVisible = true;
     std::atomic_bool subtitleRestorePending = false;
+    int64_t subtitleTrackIdToRestore = -1;
     bool rtxSuperResolution = false;
     bool rtxHdr = false;
     std::string appliedVideoFilter;
