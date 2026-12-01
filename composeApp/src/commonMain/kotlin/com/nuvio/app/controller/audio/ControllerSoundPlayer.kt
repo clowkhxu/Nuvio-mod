@@ -6,6 +6,7 @@ package com.nuvio.app.controller.audio
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.concurrent.Volatile
 
 /** User preference for controller navigation sounds. */
 object ControllerSoundSettings {
