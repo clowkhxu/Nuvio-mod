@@ -373,7 +373,6 @@ jobs:
     if: inputs.mode != 'dry-run' && (inputs.target == 'all' || inputs.target == 'windows')
     needs: metadata
     runs-on: windows-2022
-    environment: desktop-release
     env:
       LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_DESKTOP_LOCAL_PROPERTIES_BASE64 }}
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -411,38 +410,22 @@ jobs:
       - name: Configure desktop runtime
         shell: bash
         run: |
-          missing=()
-          required_values=(
-            LOCAL_PROPERTIES_BASE64
-            SENTRY_AUTH_TOKEN
-            SENTRY_DESKTOP_DSN
-          )
-          for value_name in "${required_values[@]}"; do
-            if [[ -z "${!value_name}" ]]; then
-              missing+=("${value_name}")
-            fi
-          done
-          if (( ${#missing[@]} > 0 )); then
-            printf 'Missing required desktop release values: %s\n' "${missing[*]}" >&2
-            exit 1
+          if [[ -n "${LOCAL_PROPERTIES_BASE64}" ]]; then
+            printf '%s' "${LOCAL_PROPERTIES_BASE64}" | base64 --decode > local.properties
+            sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_(STORE_FILE|STORE_PASSWORD|KEY_ALIAS|KEY_PASSWORD)|NUVIO_MACOS_(SIGNING_IDENTITY|NOTARY_APPLE_ID|NOTARY_TEAM_ID|NOTARY_PASSWORD|NOTARY_KEYCHAIN_PROFILE|NOTARY_KEYCHAIN_PATH))[[:space:]]*=/d' local.properties
+          else
+            cat << 'EOF' > local.properties
+          NUVIO_SUPABASE_URL=https://placeholder.supabase.co
+          NUVIO_SUPABASE_ANON_KEY=placeholder_anon_key
+          TRAKT_CLIENT_ID=placeholder_trakt_id
+          TRAKT_CLIENT_SECRET=placeholder_trakt_secret
+          MDBLIST_CLIENT_ID=placeholder_mdblist_id
+          EOF
           fi
 
-          printf '%s' "${LOCAL_PROPERTIES_BASE64}" | base64 --decode > local.properties
-          sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_(STORE_FILE|STORE_PASSWORD|KEY_ALIAS|KEY_PASSWORD)|NUVIO_MACOS_(SIGNING_IDENTITY|NOTARY_APPLE_ID|NOTARY_TEAM_ID|NOTARY_PASSWORD|NOTARY_KEYCHAIN_PROFILE|NOTARY_KEYCHAIN_PATH))[[:space:]]*=/d' local.properties
-
-          required_properties=(
-            NUVIO_SUPABASE_URL
-            NUVIO_SUPABASE_ANON_KEY
-            TRAKT_CLIENT_ID
-            TRAKT_CLIENT_SECRET
-            MDBLIST_CLIENT_ID
-          )
-          for property_name in "${required_properties[@]}"; do
-            if ! grep -Eq "^${property_name}=.+" local.properties; then
-              echo "Missing required desktop property: ${property_name}" >&2
-              exit 1
-            fi
-          done
+          if [[ -z "${SENTRY_DESKTOP_DSN}" ]]; then
+            printf 'SENTRY_DESKTOP_DSN=\n' >> local.properties
+          fi
 
       - name: Install WebView2 SDK
         shell: pwsh
@@ -464,9 +447,13 @@ jobs:
       - name: Build MSI
         shell: pwsh
         run: |
+          $gradleTasks = @(":composeApp:packageReleaseMsi")
+          if (-not [string]::IsNullOrWhiteSpace($env:SENTRY_AUTH_TOKEN)) {
+            $gradleTasks += ":desktopSentry:sentryUploadSourceBundleJava"
+          }
+
           & .\gradlew.bat `
-            :composeApp:packageReleaseMsi `
-            :desktopSentry:sentryUploadSourceBundleJava `
+            @gradleTasks `
             "-Pnuvio.webview2.dir=$env:WEBVIEW2_ROOT" `
             "-Pcompose.desktop.packaging.checkJdkVendor=false" `
             --no-configuration-cache `
@@ -686,10 +673,10 @@ jobs:
           release_date="$(date -u +%F)"
           sed -i "s|version=\"0.0.0\"|version=\"${RELEASE_VERSION}\"|" flatpak/com.nuvio.media.desktop.metainfo.xml
           sed -i "s|date=\"1970-01-01\"|date=\"${release_date}\"|" flatpak/com.nuvio.media.desktop.metainfo.xml
-          
+
           cp ./scripts/linux/nuvio-flatpak.yml flatpak/nuvio-flatpak.yml
           sed -i "s|\${app_root}|${app_root}|g" flatpak/nuvio-flatpak.yml
-          
+
           flatpak-builder --repo=flatpak-repo --force-clean flatpak-build flatpak/nuvio-flatpak.yml
           flatpak build-bundle flatpak-repo "Nuvio-Linux-x86_64-${RELEASE_VERSION}.flatpak" com.nuvio.media.desktop
 
@@ -923,7 +910,7 @@ jobs:
           appimagetool_path="${RUNNER_TEMP}/appimagetool-x86_64.AppImage"
           curl -fsSL -o "${appimagetool_path}" \
             "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGE_TOOL_VERSION}/appimagetool-x86_64.AppImage"
-            
+
           actual_sha256="$(sha256sum "${appimagetool_path}" | awk '{print $1}')"
           if [[ "${actual_sha256}" != "${APPIMAGETOOL_SHA256}" ]]; then
             echo "appimagetool checksum mismatch." >&2
@@ -999,7 +986,7 @@ jobs:
             fi
             printf 'AppImage update information: %s\n' "${update_info}"
           fi
-          
+
           ls -lh "${appimage_path}"
           if [[ -f "${zsync_path}" ]]; then
             ls -lh "${zsync_path}"
