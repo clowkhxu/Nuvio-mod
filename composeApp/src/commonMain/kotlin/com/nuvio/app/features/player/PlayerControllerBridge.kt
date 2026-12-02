@@ -2,7 +2,6 @@ package com.nuvio.app.features.player
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlin.concurrent.Volatile
 
 /**
  * Commands the player understands from non-pointer input (keyboard arrows, gamepad).

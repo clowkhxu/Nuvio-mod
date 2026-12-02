@@ -112,12 +112,10 @@ actual fun PlatformPlayerSurface(
             }
 
             override fun seekTo(positionMs: Long) {
-                subtitleText = ""
                 bridge.seekTo(positionMs)
             }
 
             override fun seekBy(offsetMs: Long) {
-                subtitleText = ""
                 bridge.seekBy(offsetMs)
             }
 
@@ -298,8 +296,7 @@ actual fun PlatformPlayerSurface(
 
             override val rendersAssNatively = true
 
-            @Suppress("UNUSED_PARAMETER")
-            override fun applySubtitleStyle(style: SubtitleStyleState, useLibass: Boolean) {
+            override fun applySubtitleStyle(style: SubtitleStyleState) {
                 subtitleStyle = style
                 bridge.applySubtitleStyle(
                     textColor = style.textColor.toMpvColorString(),
