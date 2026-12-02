@@ -41,26 +41,6 @@ fi
 if [[ -n "${NUVIO_KOTLIN_NATIVE_JVMARGS:-}" ]]; then
     build_environment+=("ORG_GRADLE_PROJECT_kotlin.native.jvmArgs=${NUVIO_KOTLIN_NATIVE_JVMARGS}")
 fi
-
-resolve_attempt=1
-while ! "${build_environment[@]}" \
-    xcodebuild \
-    -project iosApp/iosApp.xcodeproj \
-    -scheme iosApp \
-    -configuration "${configuration}" \
-    -sdk iphoneos \
-    -derivedDataPath "${derived_data}" \
-    -resolvePackageDependencies; do
-    if [[ "${resolve_attempt}" -ge 3 ]]; then
-        echo "Failed to resolve iOS package dependencies after ${resolve_attempt} attempts." >&2
-        exit 1
-    fi
-    delay_seconds=$((resolve_attempt * 20))
-    echo "Package resolution failed; retrying in ${delay_seconds}s (${resolve_attempt}/3)." >&2
-    sleep "${delay_seconds}"
-    resolve_attempt=$((resolve_attempt + 1))
-done
-
 "${build_environment[@]}" \
     xcodebuild \
     -project iosApp/iosApp.xcodeproj \
