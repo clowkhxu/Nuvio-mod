@@ -23,7 +23,7 @@ jobs:
   build:
     name: Build unsigned full ${{ inputs.configuration }} IPA
     runs-on: macos-15
-    timeout-minutes: ${{ inputs.configuration == 'Release' && 180 || 60 }}
+    timeout-minutes: 240
     env:
       GRADLE_OPTS: -Dfile.encoding=UTF-8
       IOS_CONFIGURATION: ${{ inputs.configuration }}
@@ -65,9 +65,6 @@ jobs:
             printf '%s' "${RELEASE_PROPERTIES_BASE64}" | base64 -D > local.properties
             sed -i '' -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE)[[:space:]]*=/d' local.properties
           fi
-
-      - name: Prepare iOS dependencies
-        run: ./scripts/prepare-ios-dependencies.sh
 
       - name: Build unsigned full ${{ inputs.configuration }} IPA
         run: |

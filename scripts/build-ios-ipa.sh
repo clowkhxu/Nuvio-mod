@@ -29,6 +29,89 @@ if [[ ! "${version}" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]]; then
 fi
 
 cd "${repository_root}"
+if [[ "$(uname -s)" != "Darwin" ]]; then
+    echo "Building the patched iOS libmpv framework requires macOS and Xcode." >&2
+    exit 1
+fi
+
+./scripts/prepare-ios-dependencies.sh
+
+mpvkit_root="${repository_root}/MPVKit"
+mpvkit_package_manifest="${mpvkit_root}/Package.swift"
+mpvkit_build_source="${mpvkit_root}/Sources/BuildScripts/XCFrameworkBuild/main.swift"
+mpvkit_ios_framework="${mpvkit_root}/release/xcframework/Libmpv.xcframework"
+build_temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/nuvio-ios-build.XXXXXX")"
+package_root=""
+
+cleanup() {
+    if [[ -f "${build_temp_dir}/Package.swift" ]]; then
+        cp "${build_temp_dir}/Package.swift" "${mpvkit_package_manifest}"
+    fi
+    if [[ -f "${build_temp_dir}/main.swift" ]]; then
+        cp "${build_temp_dir}/main.swift" "${mpvkit_build_source}"
+    fi
+    if [[ -n "${package_root}" && -d "${package_root}" ]]; then
+        rm -rf "${package_root}"
+    fi
+    rm -rf "${build_temp_dir}"
+}
+trap cleanup EXIT
+
+cp "${mpvkit_package_manifest}" "${build_temp_dir}/Package.swift"
+cp "${mpvkit_build_source}" "${build_temp_dir}/main.swift"
+
+python3 - "${mpvkit_build_source}" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+source = path.read_text()
+old = 'return "v0.41.0"'
+if source.count(old) != 1:
+    raise SystemExit(f"Expected one MPVKit mpv version pin in {path}")
+path.write_text(source.replace(old, 'return "v0.42.0"'))
+PY
+
+echo "Building patched iOS libmpv from mpv v0.42.0..."
+make -C "${mpvkit_root}" build platform=ios version=0.42.0-n8.1.2-nuvio.1
+if [[ ! -f "${mpvkit_ios_framework}/Info.plist" ]]; then
+    echo "MPVKit build did not produce ${mpvkit_ios_framework}." >&2
+    exit 1
+fi
+mpvkit_ios_binary="${mpvkit_ios_framework}/ios-arm64/Libmpv.framework/Libmpv"
+if [[ ! -f "${mpvkit_ios_binary}" ]]; then
+    echo "Patched MPVKit build did not produce the iOS arm64 libmpv binary." >&2
+    exit 1
+fi
+mpvkit_architectures="$(xcrun lipo -archs "${mpvkit_ios_binary}")"
+if [[ " ${mpvkit_architectures} " != *" arm64 "* ]]; then
+    echo "Patched iOS libmpv framework does not contain arm64." >&2
+    exit 1
+fi
+
+python3 - "${mpvkit_package_manifest}" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+path = Path(sys.argv[1])
+manifest = path.read_text()
+pattern = re.compile(
+    r'\.binaryTarget\(\s*name: "Libmpv",\s*url: "[^"]+",\s*checksum: "[^"]+"\s*\)',
+    re.DOTALL,
+)
+replacement = (
+    '.binaryTarget(\n'
+    '            name: "Libmpv",\n'
+    '            path: "release/xcframework/Libmpv.xcframework"\n'
+    '        )'
+)
+manifest, replacements = pattern.subn(replacement, manifest)
+if replacements != 1:
+    raise SystemExit(f"Expected one remote Libmpv binary target in {path}, found {replacements}")
+path.write_text(manifest)
+PY
+
 build_environment=(
     env
     NUVIO_IOS_DISTRIBUTION=full
@@ -100,7 +183,6 @@ fi
 mkdir -p "${output_directory}"
 output_directory="$(cd "${output_directory}" && pwd -P)"
 package_root="$(mktemp -d "${TMPDIR:-/tmp}/nuvio-ios-ipa.XXXXXX")"
-trap 'rm -rf "${package_root}"' EXIT
 mkdir -p "${package_root}/Payload"
 ditto "${app_path}" "${package_root}/Payload/Nuvio.app"
 
